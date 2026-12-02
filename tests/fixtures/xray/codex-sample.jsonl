@@ -1,0 +1,14 @@
+# Synthetic Codex rollout for the Tool-Call X-ray tests. Made up, not a real transcript.
+{"type":"session_meta","timestamp":"2026-11-02T14:00:00.000Z","payload":{"cwd":"/home/example/work/demo-service","model":"gpt-5-codex"}}
+{"type":"response_item","timestamp":"2026-11-02T14:01:00.000Z","payload":{"type":"function_call","name":"shell","call_id":"c0","arguments":"{\"command\":[\"bash\",\"-lc\",\"gh pr checks 7 --watch-interval 5\"]}"}}
+{"type":"response_item","timestamp":"2026-11-02T14:01:00.000Z","payload":{"type":"function_call_output","call_id":"c0","output":"{\"output\":\"unknown flag: --watch-interval\",\"metadata\":{\"exit_code\":1}}"}}
+{"type":"event_msg","timestamp":"2026-11-02T14:01:00.000Z","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":12000,"cached_input_tokens":9000,"output_tokens":300}}}}
+{"type":"response_item","timestamp":"2026-11-02T14:02:00.000Z","payload":{"type":"function_call","name":"shell","call_id":"c1","arguments":"{\"command\":[\"bash\",\"-lc\",\"gh pr checks 7\"]}"}}
+{"type":"response_item","timestamp":"2026-11-02T14:02:00.000Z","payload":{"type":"function_call_output","call_id":"c1","output":"{\"output\":\"\",\"metadata\":{\"exit_code\":0}}"}}
+{"type":"event_msg","timestamp":"2026-11-02T14:02:00.000Z","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":12000,"cached_input_tokens":9000,"output_tokens":300}}}}
+{"type":"response_item","timestamp":"2026-11-02T14:03:00.000Z","payload":{"type":"function_call","name":"shell","call_id":"c2","arguments":"{\"command\":[\"bash\",\"-lc\",\"sed -i 's/v1/v2/' config.yml\"]}"}}
+{"type":"response_item","timestamp":"2026-11-02T14:03:00.000Z","payload":{"type":"function_call_output","call_id":"c2","output":"{\"output\":\"sed: 1: \\\"config.yml\\\": invalid command code c\",\"metadata\":{\"exit_code\":1}}"}}
+{"type":"event_msg","timestamp":"2026-11-02T14:03:00.000Z","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":12000,"cached_input_tokens":9000,"output_tokens":300}}}}
+{"type":"response_item","timestamp":"2026-11-02T14:04:00.000Z","payload":{"type":"function_call","name":"shell","call_id":"c3","arguments":"{\"command\":[\"bash\",\"-lc\",\"perl -pi -e 's/v1/v2/' config.yml\"]}"}}
+{"type":"response_item","timestamp":"2026-11-02T14:04:00.000Z","payload":{"type":"function_call_output","call_id":"c3","output":"{\"output\":\"\",\"metadata\":{\"exit_code\":0}}"}}
+{"type":"event_msg","timestamp":"2026-11-02T14:04:00.000Z","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":12000,"cached_input_tokens":9000,"output_tokens":300}}}}

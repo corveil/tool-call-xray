@@ -1,0 +1,13 @@
+{
+  "name": "tool-call-xray",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Source of corveil.com/x-ray: finds wasted tool calls and exposed secrets in Claude Code and Codex transcripts, in the browser.",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test tests/xray-analyzer.test.js"
+  }
+}

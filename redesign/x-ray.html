@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tool-Call X-ray</title>
+<meta name="description" content="Drop in your Claude Code or Codex transcripts. Your browser finds the failed, repeated and looping tool calls and the context your agents paid to resend, prices it, and writes the patch. It also flags secrets and personal data your agents sent to the model. Nothing is uploaded.">
+<meta name="share-image-alt" content="Tool-Call X-ray: find the tool calls your agents paid for that went nowhere, and the secrets they sent to the model. Runs in your browser, nothing uploaded. Beside it, sample results: $1,284 of the agents&#8217; spend avoidable, split into failed calls, repeated calls and context resent, and a masked GitHub token flagged as an exposure.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2309060A'/%3E%3Ccircle cx='16' cy='16' r='9' fill='%23E60073'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/css/styles.css">
+<style>
+/* Tool-Call X-ray page pieces only. Everything else is /assets/css/styles.css. */
+.xr-drop {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 14px; min-height: 260px; padding: 32px 24px; text-align: center;
+  border: 1px dashed rgba(255, 247, 251, 0.6); background: rgba(9, 6, 10, 0.44);
+  transition: border-color .2s var(--ease), background-color .2s var(--ease);
+}
+.xr-drop.is-over { border-color: var(--pink); background: rgba(230, 0, 115, 0.10); }
+.xr-drop__title { font-size: 1.375rem; font-weight: 600; letter-spacing: -0.02em; }
+.xr-drop__hint { color: var(--text-dim); font-size: var(--fs-sm); max-width: 34em; }
+.xr-drop .btn-row { justify-content: center; flex-wrap: wrap; }
+.xr-drop input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.xr-private { display: flex; gap: 10px; align-items: flex-start; font-size: var(--fs-sm); color: var(--text-dim); margin-top: 14px; }
+.xr-private svg { flex: none; margin-top: 2px; }
+.xr-progress { width: 100%; max-width: 420px; height: 4px; background: rgba(255,247,251,.14); overflow: hidden; }
+.xr-progress > span { display: block; height: 100%; width: 0; background: var(--pink); transition: width .15s linear; }
+.xr-paths { display: grid; gap: 10px; }
+.xr-path { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 12px; align-items: center;
+  padding: 12px 14px; border: 1px solid rgba(255,247,251,.24); }
+.xr-path__who { font-weight: 600; font-size: var(--fs-sm); }
+.xr-path code { min-width: 0; }
+.xr-path code, .xr-mono { font-family: var(--mono); font-size: 0.8125rem; overflow-wrap: anywhere; }
+.xr-copy { background: none; border: 1px solid rgba(255,247,251,.4); color: var(--text); border-radius: 999px;
+  padding: 6px 12px; font: 600 var(--fs-xs)/1 var(--font); cursor: pointer; white-space: nowrap; }
+.xr-copy:hover { border-color: var(--text); background: rgba(255,255,255,.06); }
+.xr-copy.is-done { border-color: var(--pink); color: var(--pink-bright); }
+.xr-os { display: flex; gap: 6px; flex-wrap: wrap; }
+.xr-os__btn { background: none; border: 1px solid rgba(255,247,251,.4); color: var(--text-dim); border-radius: 999px;
+  padding: 7px 14px; font: 600 var(--fs-xs)/1 var(--font); cursor: pointer; }
+.xr-os__btn:hover { border-color: var(--text); color: var(--text); }
+.xr-os__btn[aria-pressed="true"] { border-color: var(--pink); background: rgba(230, 0, 115, 0.14); color: var(--text); }
+
+.xr-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid #fff; border-left: 1px solid #fff; }
+.xr-stat { padding: 22px 22px 26px; border-right: 1px solid #fff; border-bottom: 1px solid #fff; display: flex; flex-direction: column; gap: 8px; }
+.xr-stat__label { font-size: var(--fs-eyebrow); font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--text-dim); }
+.xr-stat__value { font-size: clamp(2rem, 3.4vw, 2.75rem); font-weight: 600; letter-spacing: -0.04em; line-height: 1; font-variant-numeric: tabular-nums; }
+.xr-stat__value--pink { color: var(--pink-bright); }
+.xr-stat__sub { font-size: var(--fs-sm); color: var(--text-dim); }
+
+.xr-groups { display: grid; gap: 12px; }
+.xr-bar { display: grid; grid-template-columns: minmax(0, 260px) minmax(0, 1fr) 150px; gap: 16px; align-items: center; font-size: var(--fs-sm); }
+.xr-bar__track { position: relative; height: 10px; background: rgba(255,247,251,.10); }
+.xr-bar__fill { position: absolute; left: 0; top: 0; height: 100%; background: var(--pink); min-width: 2px; }
+.xr-bar__spend { position: absolute; left: 0; top: 0; height: 100%; background: rgba(255,247,251,.32); }
+.xr-bar__num { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-dim); }
+.xr-legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: var(--fs-xs); color: var(--text-dim); }
+.xr-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px; }
+
+.xr-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.xr-table th, .xr-table td { text-align: left; padding: 11px 12px 11px 0; border-bottom: 1px solid rgba(255,247,251,.18); vertical-align: top; }
+.xr-table th { font-size: var(--fs-xs); font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--text-dim); }
+.xr-table td.num, .xr-table th.num { text-align: right; }
+.xr-table td.pink { color: var(--pink-bright); font-weight: 600; }
+.xr-table .xr-mono { font-size: .8125rem; }
+.xr-table-wrap { overflow-x: auto; }
+
+.xr-findings { display: grid; gap: 14px; }
+.xr-finding { display: grid; grid-template-columns: 56px minmax(0, 1fr) 170px; gap: 20px; padding: 22px; border: 1px solid rgba(255,247,251,.5); background: rgba(9,6,10,.44); }
+.xr-finding__rank { font-family: var(--mono); color: var(--pink-bright); font-size: 1.125rem; }
+.xr-finding__kind { font-size: var(--fs-eyebrow); font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--text-dim); }
+.xr-finding__title { font-size: 1.25rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; margin-top: 6px; overflow-wrap: anywhere; }
+.xr-finding__title code { font-family: var(--mono); font-size: 1.0625rem; font-weight: 500; }
+.xr-finding__fix { margin-top: 12px; line-height: 1.55; }
+.xr-finding__fix strong { color: var(--pink-bright); font-weight: 600; }
+.xr-finding__fix code { font-family: var(--mono); font-size: .875em; background: rgba(255,247,251,.08); padding: 1px 5px; }
+.xr-finding__eg { margin-top: 12px; padding: 10px 12px; background: rgba(255,247,251,.06); border-left: 2px solid rgba(255,247,251,.4); color: var(--text-dim); }
+.xr-finding__flag { display: inline-block; margin-top: 12px; padding: 5px 9px 4px; background: var(--pink); color: #fff; font-size: var(--fs-xs); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.xr-finding__nums { display: flex; flex-direction: column; gap: 6px; text-align: right; font-size: var(--fs-sm); color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.xr-finding__nums b { display: block; font-size: 1.5rem; color: var(--text); font-weight: 600; letter-spacing: -0.03em; }
+.xr-finding__nums .xr-copy { align-self: flex-end; margin-top: 8px; }
+.xr-finding--exposure { border-color: rgba(255,45,122,.75); }
+.xr-finding__files { margin-top: 8px; font-size: var(--fs-sm); color: var(--text-dim); overflow-wrap: anywhere; }
+.xr-more { justify-self: start; }
+
+.xr-patch { display: grid; gap: 18px; }
+.xr-patch__head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 10px; }
+.xr-patch__file { font-family: var(--mono); font-size: var(--fs-sm); color: var(--text-dim); }
+.xr-code { font-family: var(--mono); font-size: 0.8125rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere;
+  max-height: 420px; overflow: auto; padding: 18px; border: 1px solid rgba(255,247,251,.4); background: rgba(9,6,10,.6); }
+.xr-habits { display: grid; gap: 10px; padding-left: 1.2em; line-height: 1.55; }
+.xr-habits code { font-family: var(--mono); font-size: .875em; }
+
+.xr-project { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 14px; font-size: var(--fs-lead); line-height: 1.5; }
+.xr-project input { width: 84px; padding: 8px 10px; background: transparent; border: 1px solid #fff; color: inherit; font: 600 1.125rem var(--font); text-align: center; }
+.xr-project b { color: var(--pink-bright); font-size: 1.5rem; letter-spacing: -0.02em; }
+.xr-split3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; border-top: 1px solid rgba(255,247,251,.3); }
+.xr-split3 > div { padding: 14px 16px 0 0; display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-sm); color: var(--text-dim); }
+.xr-split3 b { color: var(--text); font-size: 1.25rem; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+
+.xr-method { border-top: 1px solid rgba(255,247,251,.3); padding-top: 18px; color: var(--text-dim); font-size: var(--fs-sm); }
+.xr-method summary { cursor: pointer; color: var(--text); font-weight: 600; font-size: var(--fs-body); }
+.xr-method table { width: 100%; border-collapse: collapse; margin-top: 14px; }
+.xr-method th, .xr-method td { text-align: left; vertical-align: top; padding: 9px 12px 9px 0; border-bottom: 1px solid rgba(255,247,251,.14); }
+.xr-method th { color: var(--text); font-weight: 600; white-space: nowrap; }
+.xr-method p { margin-top: 12px; line-height: 1.6; }
+
+.xr-steps .card__body code { font-family: var(--mono); font-size: .875em; }
+.xr-ticket { font-family: var(--mono); font-size: 0.8125rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere;
+  padding: 18px; border: 1px solid rgba(255,255,255,.7); background: rgba(10,6,11,.28); color: #fff; }
+.xr-pays { font-size: var(--fs-lead); line-height: 1.5; }
+.xr-pays b { font-size: clamp(1.75rem, 3vw, 2.5rem); letter-spacing: -0.03em; display: block; }
+.xr-empty { color: var(--text-dim); }
+[hidden] { display: none !important; }
+.xr-error { color: var(--pink-bright); }
+.xr-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* The sample X-ray's label on its results. */
+.xr-sample-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px;
+  padding: 14px 18px; border: 1px solid var(--pink); background: rgba(230, 0, 115, 0.12); }
+.xr-sample-banner p { font-weight: 600; }
+/* The steps email for visitors who can't scan here. */
+.xr-later { display: grid; gap: 10px; padding: 16px 18px; border: 1px solid rgba(255,247,251,.5); background: rgba(9,6,10,.44); }
+.xr-later__title { font-weight: 600; line-height: 1.4; }
+.xr-later__row { display: flex; flex-wrap: wrap; gap: 10px; }
+.xr-later__row input { flex: 1 1 180px; min-width: 0; padding: 10px 12px; background: transparent; border: 1px solid #fff; color: inherit; font: inherit; }
+.xr-later .form__status:empty { display: none; }
+
+/* What happens to your data: under the drop zone and beside the report signup. */
+.xr-data { display: grid; gap: 10px; padding: 18px 20px; border: 1px solid rgba(255,247,251,.24); font-size: var(--fs-sm); line-height: 1.55; }
+.xr-data__title { font-weight: 600; font-size: var(--fs-body); }
+.xr-data ul { display: grid; gap: 8px; padding-left: 1.1em; color: var(--text-dim); }
+.xr-data li b { color: var(--text); font-weight: 600; }
+.xr-data code { font-family: var(--mono); font-size: .8125rem; }
+.xr-data a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+.xr-cleared { font-size: var(--fs-sm); color: var(--text); border-left: 2px solid var(--pink); padding: 6px 0 6px 12px; }
+.xr-cleared:focus { outline: none; }
+.xr-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.xr-signup { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 380px); gap: 28px; align-items: start;
+  padding: 26px; border: 1px solid rgba(255,247,251,.5); background: rgba(9,6,10,.44); }
+.xr-signup h3:focus { outline: none; }
+.xr-signup fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 10px; }
+.xr-signup legend { font-size: var(--fs-sm); font-weight: 600; margin-bottom: 10px; }
+.xr-signup .form__status:empty { display: none; }
+.xr-answers { display: grid; gap: 4px; padding-left: 0 !important; list-style: none; }
+.xr-answers li { display: flex; justify-content: space-between; gap: 12px; }
+.xr-answers code { color: var(--text); }
+/* The signup panel moves between these two slots: the results (report) and
+   the pitch (daily team X-ray). A slot adds no box of its own. */
+.xr-signup-slot { display: contents; }
+.xr-team-note { font-size: var(--fs-sm); }
+.xr-share { display: grid; gap: 6px; }
+
+@media (max-width: 900px) {
+  .xr-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .xr-finding { grid-template-columns: 40px minmax(0, 1fr); }
+  .xr-finding__nums { grid-column: 2; text-align: left; flex-direction: row; flex-wrap: wrap; gap: 16px; }
+  .xr-finding__nums .xr-copy { align-self: center; margin-top: 0; }
+  .xr-bar { grid-template-columns: minmax(0, 1fr) 130px; }
+  .xr-bar__track { grid-column: 1 / -1; grid-row: 2; }
+  .xr-path { grid-template-columns: minmax(0, 1fr) auto; }
+  .xr-path__who { grid-column: 1 / -1; }
+  .xr-split3 { grid-template-columns: minmax(0, 1fr); }
+  .xr-table .hide-sm { display: none; }
+  .xr-signup { grid-template-columns: minmax(0, 1fr); padding: 20px; }
+}
+/* Below 1024px styles.css flattens the hero into one column ordered by
+   `order`, which left everything but the badge and headline ahead of them.
+   Here: the headline, then the steps email (shown on phones), then the drop
+   zone with the sample button, then the explanation and the data note. */
+@media (max-width: 1024px) {
+  .page-x-ray .split--hero #xr-later { order: 3; width: 100%; text-align: left; }
+  .page-x-ray .split--hero #xr-drop { order: 4; width: 100%; }
+  .page-x-ray .split--hero #xr-cleared { order: 5; }
+  .page-x-ray .split--hero .lead { order: 6; }
+  .page-x-ray .split--hero #xr-private { order: 7; text-align: left; }
+  .page-x-ray .split--hero #xr-data { order: 8; width: 100%; text-align: left; }
+}
+@media (max-width: 760px) {
+  .page-x-ray .xr-steps, .page-x-ray .split { grid-template-columns: minmax(0, 1fr) !important; }
+}
+@media (max-width: 520px) {
+  .xr-stats { grid-template-columns: minmax(0, 1fr); }
+}
+</style>
+</head>
+<body class="page-x-ray" data-campaign="x-ray">
+<!-- ====================================================== navigation ==== -->
+<header class="nav">
+  <div class="nav__inner">
+    <a class="nav__logo" href="/">Corveil</a>
+
+    <nav class="nav__links" aria-label="Primary">
+      <div class="dropdown" data-open="false">
+        <button class="dropdown__trigger" type="button" aria-expanded="false" aria-haspopup="true">
+          Platform <span class="dropdown__caret" aria-hidden="true">▼</span>
+        </button>
+        <div class="dropdown__menu" role="menu">
+          <a role="menuitem" href="/corvus">Corvus</a>
+          <a role="menuitem" href="/workforce">Workforce</a>
+          <a role="menuitem" href="/builder">Builder</a>
+          <a role="menuitem" href="/governance">Governance</a>
+        </div>
+      </div>
+      <a href="/use-cases">Use Cases</a>
+      <a href="/getting-started" data-track-cta="nav-try">Try Corveil</a>
+      <a href="/company">Company</a>
+    </nav>
+
+    <div class="nav__end">
+      <a href="https://corveil.io/">Log In <span aria-hidden="true">↗</span></a>
+    </div>
+
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Menu">
+      <span></span>
+    </button>
+  </div>
+</header>
+
+<!-- ===================================================== mobile menu ==== -->
+<div class="menu" id="mobile-menu" aria-hidden="true">
+  <nav class="menu__primary" aria-label="Mobile">
+    <a href="/use-cases">Use Cases</a>
+    <a href="/getting-started">Try Corveil</a>
+    <a href="/company">Company</a>
+  </nav>
+  <div class="menu__cta">
+    <a class="btn btn--primary" href="/getting-started#apply" data-track-cta="nav-try">Try Corveil</a>
+  </div>
+  <p class="menu__group-title">Platform</p>
+  <nav class="menu__secondary" aria-label="Platform">
+    <a href="/corvus">Corvus</a>
+    <a href="/workforce">Workforce</a>
+    <a href="/builder">Builder</a>
+    <a href="/governance">Governance</a>
+  </nav>
+  <p class="menu__group-title">Account</p>
+  <nav class="menu__secondary">
+    <a href="https://corveil.io/">Log In <span aria-hidden="true">↗</span></a>
+  </nav>
+</div>
+<main>
+
+  <!-- ============================================================ hero == -->
+  <section class="section section--solid">
+    <div class="container">
+      <div class="split split--hero">
+        <div class="stack stack-24">
+          <p class="badge">Tool-Call X-ray</p>
+          <h1 class="hero-title">Your agents burn tokens on calls that go nowhere.</h1>
+          <!-- The steps email. xray-page.js shows it on a small
+               screen or off a macOS, Windows or Linux desktop, where the scan
+               can't run. campaign.js posts the email to the signup API with
+               campaign "x-ray" and answers {intent: "later"} alone; the
+               server emails the link and the three steps once, when it can,
+               and says so in its reply. -->
+          <div class="xr-later" id="xr-later" hidden>
+            <p class="xr-later__title" id="xr-later-title">On your phone? We&#8217;ll email you the link and the 3 steps for your laptop.</p>
+            <form class="form" id="xr-later-form" data-campaign-form novalidate style="gap:10px" aria-labelledby="xr-later-title"
+                  data-success="We saved your spot."
+                  data-success-emailed="Sent. Check your inbox for the link and the 3 steps.">
+              <input type="text" name="company_url" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0" value="">
+              <div class="xr-later__row">
+                <label class="xr-sr" for="xr-later-email">Email</label>
+                <input id="xr-later-email" name="email" type="email" autocomplete="email" placeholder="you@company.com" required>
+                <button class="btn btn--primary" type="submit" id="xr-later-submit">Email me the steps</button>
+              </div>
+              <p class="form__status" role="status" aria-live="polite"></p>
+            </form>
+            <p class="xr-drop__hint">One email, once. Your address goes to our CRM so we can follow up; see <a href="#xr-data">what happens to your data</a>.</p>
+          </div>
+          <p class="lead measure">
+            Drop in your Claude Code or Codex transcripts. Your browser finds the failed, repeated
+            and looping tool calls and the context your agents paid to resend, prices it from the
+            token usage in the files, and writes the patch that stops it. It also flags the API keys,
+            secret files and personal data your agents sent to the model.
+          </p>
+          <div class="xr-private" id="xr-private">
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1 2.5 3v4.2c0 3.4 2.3 6.4 5.5 7.3 3.2-.9 5.5-3.9 5.5-7.3V3L8 1Zm-1 10L4.3 8.3l1-1L7 9l3.7-3.7 1 1L7 11Z"/></svg>
+            <span>Runs entirely in this page. Your transcripts never leave your browser: they are not uploaded, stored or sent anywhere. Our usage events tell Google that the page was used and which buttons were clicked, and carry nothing about your files or results.</span>
+          </div>
+        </div>
+
+        <div class="stack stack-16">
+          <div class="xr-drop" id="xr-drop">
+            <p class="xr-drop__title" id="xr-drop-title">Drop transcripts or a folder here</p>
+            <p class="xr-drop__hint" id="xr-drop-hint">Claude Code <code class="xr-mono">.jsonl</code> sessions or Codex rollouts. A week of sessions is a good sample; hundreds of files are fine.</p>
+            <div class="xr-progress" id="xr-progress" hidden><span></span></div>
+            <div class="btn-row" id="xr-pick">
+              <label class="btn btn--primary" for="xr-files">Choose files</label>
+              <label class="btn btn--ghost" for="xr-dir">Choose a folder</label>
+              <!-- Runs the made-up transcripts in /assets/x-ray/sample/,
+                   fetched from this site: no file picker. -->
+              <button class="btn btn--ghost" type="button" id="xr-sample">See a sample X-ray</button>
+            </div>
+            <input type="file" id="xr-files" multiple accept=".jsonl,.json,.ndjson,application/json">
+            <input type="file" id="xr-dir" webkitdirectory multiple>
+          </div>
+          <p class="xr-cleared" id="xr-cleared" role="status" aria-live="polite" tabindex="-1" hidden></p>
+          <!-- Plain-language data note. Keep it true to the code:
+               the scan runs in xray-worker.js, GA gets the campaign.js events
+               (usage and clicks, nothing from the scan), and only the X-ray
+               signup (report or team) posts to the campaign signup API, with the scan
+               summary only when the visitor ticks #xr-share. The steps email
+               (#xr-later) posts the email and intent "later", and the server
+               sends that one email. The sample is
+               fetched from this site and scanned like the visitor's files. -->
+          <div class="xr-data" id="xr-data">
+            <p class="xr-data__title">What happens to your data</p>
+            <ul>
+              <li><b>Stays in this browser:</b> your transcripts, the findings and the report. They are held in this tab&#8217;s memory until you clear the results or close the tab, and are never uploaded or stored.</li>
+              <li><b>Goes to Google:</b> usage events saying that the page was used and which buttons were clicked, such as that a scan ran or the patch was copied. None of them carries anything about your files or results. Google Analytics also records the standard page-view details our <a href="/privacy">privacy policy</a> lists for every page.</li>
+              <li><b>Goes to Corveil, only if you sign up:</b> for the report or the daily team X-ray, your email and which of the two you asked for, to our CRM, and whether you signed up from the sample. Your scan summary (a few rounded totals) goes too only if you choose to include it, and you see it before you send. Never the report itself.</li>
+              <li><b>If you ask us to email you the steps:</b> your email and that you asked for the steps go to our CRM, like any signup, and our email provider sends you one email with the link to this page and the three steps. Nothing else goes with it.</li>
+              <li><b>The sample X-ray</b> scans made-up transcripts that this site sends to your browser. Nothing of yours is read or sent.</li>
+            </ul>
+            <p class="xr-drop__hint">Your transcripts were already on your disk before the scan; the X-ray only reads them. If it flags a secret, rotate it: it was sent to the model provider. See our <a href="/privacy">privacy policy</a>.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================== where files == -->
+  <section class="section section--surface section--tight" id="xr-where">
+    <div class="container">
+      <div class="split">
+        <div class="stack stack-16">
+          <p class="eyebrow">Where your transcripts are</p>
+          <h2 class="h2">Already on your laptop.</h2>
+          <p class="lead">Every coding agent session is saved as a JSONL file. Point the picker at the folder, or open it in your file manager and drag files in.</p>
+          <p class="xr-drop__hint" data-os="unix">The folders are hidden. On a Mac, in the file picker press <span class="xr-mono">&#8984; &#8679; G</span> and paste the path, or <span class="xr-mono">&#8984; &#8679; .</span> to show hidden folders. On Linux, press <span class="xr-mono">Ctrl L</span> and paste the path, or <span class="xr-mono">Ctrl H</span> to show hidden folders.</p>
+          <p class="xr-drop__hint" data-os="windows" hidden>The folders aren&#39;t hidden on Windows: in the file picker, paste the path into the address bar.</p>
+        </div>
+        <!-- One set of paths and commands per laptop OS. xray-page.js shows
+             the toggle and picks Windows for a Windows visitor; without it
+             the Mac / Linux set shows. The Last 7 days commands must match
+             lib/xray-steps-email.js byte for byte (tests/xray-steps-email.test.js). -->
+        <div class="xr-paths">
+          <div class="xr-os" role="group" aria-label="Your laptop" hidden>
+            <button class="xr-os__btn" type="button" data-os-pick="unix" aria-pressed="true">Mac / Linux</button>
+            <button class="xr-os__btn" type="button" data-os-pick="windows" aria-pressed="false">Windows</button>
+          </div>
+          <div class="xr-paths" data-os="unix">
+            <div class="xr-path"><span class="xr-path__who">Claude Code</span><code>~/.claude/projects/</code><button class="xr-copy" type="button" data-copy="open ~/.claude/projects 2&gt;/dev/null || xdg-open ~/.claude/projects">Copy open command</button></div>
+            <div class="xr-path"><span class="xr-path__who">Codex</span><code>~/.codex/sessions/</code><button class="xr-copy" type="button" data-copy="open ~/.codex/sessions 2&gt;/dev/null || xdg-open ~/.codex/sessions">Copy open command</button></div>
+            <div class="xr-path"><span class="xr-path__who">Last 7 days</span><code>find ~/.claude/projects ~/.codex/sessions -name '*.jsonl' -mtime -7</code><button class="xr-copy" type="button" data-copy-cmd="unix" data-copy="mkdir -p ~/Desktop/agent-week; for d in ~/.claude/projects ~/.codex/sessions; do [ -d &quot;$d&quot; ] &amp;&amp; find &quot;$d&quot; -name '*.jsonl' -mtime -7 -exec cp {} ~/Desktop/agent-week/ \; ; done; echo &quot;$(ls ~/Desktop/agent-week | grep -c jsonl) sessions copied&quot;; open ~/Desktop/agent-week 2&gt;/dev/null || xdg-open ~/Desktop/agent-week 2&gt;/dev/null">Copy</button></div>
+            <p class="xr-drop__hint">Paste these into Terminal. The last one copies a week of sessions into <span class="xr-mono">~/Desktop/agent-week</span>, says how many it copied and opens the folder, so you can drop that one folder in. Dropping the whole <span class="xr-mono">~/.claude/projects</span> folder keeps the per-project breakdown.</p>
+          </div>
+          <div class="xr-paths" data-os="windows" hidden>
+            <div class="xr-path"><span class="xr-path__who">Claude Code</span><code>%USERPROFILE%\.claude\projects\</code><button class="xr-copy" type="button" data-copy="explorer &quot;$env:USERPROFILE\.claude\projects&quot;">Copy open command</button></div>
+            <div class="xr-path"><span class="xr-path__who">Codex</span><code>%USERPROFILE%\.codex\sessions\</code><button class="xr-copy" type="button" data-copy="explorer &quot;$env:USERPROFILE\.codex\sessions&quot;">Copy open command</button></div>
+            <div class="xr-path"><span class="xr-path__who">Last 7 days</span><code>Get-ChildItem ~\.claude\projects, ~\.codex\sessions -Recurse -Filter *.jsonl</code><button class="xr-copy" type="button" data-copy-cmd="windows" data-copy="$d = Join-Path ([Environment]::GetFolderPath('Desktop')) 'agent-week'; New-Item -ItemType Directory -Force -Path $d | Out-Null; $since = (Get-Date).AddDays(-7); foreach ($s in &quot;$env:USERPROFILE\.claude\projects&quot;, &quot;$env:USERPROFILE\.codex\sessions&quot;) { if (Test-Path $s) { Get-ChildItem $s -Recurse -Filter *.jsonl | Where-Object { $_.LastWriteTime -gt $since } | Copy-Item -Destination $d -Force } }; &quot;$(@(Get-ChildItem $d -Filter *.jsonl).Count) sessions copied to $d&quot;; Invoke-Item $d">Copy</button></div>
+            <p class="xr-drop__hint">Paste these into PowerShell. The last one copies a week of sessions into <span class="xr-mono">agent-week</span> on your Desktop, says how many it copied and opens the folder, so you can drop that one folder in. Dropping the whole <span class="xr-mono">.claude\projects</span> folder keeps the per-project breakdown.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================== results == -->
+  <section class="section section--solid" id="xr-results" hidden>
+    <div class="container">
+      <div class="stack stack-48">
+        <div class="stack stack-16">
+          <p class="eyebrow" id="xr-eyebrow">Your X-ray</p>
+          <h2 class="h2" id="xr-headline"></h2>
+          <p class="lead measure" id="xr-scope"></p>
+          <div class="xr-actions">
+            <button class="btn btn--primary" type="button" id="xr-report" data-xr-report data-track-cta="report-open">Download the full report</button>
+            <button class="btn btn--ghost" type="button" id="xr-clear">Clear results</button>
+          </div>
+          <!-- Shown only on the sample X-ray's results. -->
+          <div class="xr-sample-banner" id="xr-sample-banner" role="note" hidden>
+            <p>Sample results. Drop your own sessions to see yours.</p>
+            <button class="btn btn--ghost" type="button" id="xr-sample-own">Scan my own</button>
+          </div>
+        </div>
+
+        <!-- The X-ray signup. Two entry points share it: the report buttons
+             here, and the pitch's daily team X-ray button, which moves this
+             panel into #xr-signup-slot-pitch (xray-page.js openSignup).
+             Step 1 is the email alone: campaign.js posts it to the signup API
+             with campaign "x-ray", the link's UTMs and ref, and the answers
+             xray-page.js set with setAnswers() (intent "report" or "team",
+             plus the scan's bands only when the visitor ticks the unticked
+             #xr-share box, which shows only when there is a scan). After a
+             report signup the page builds the report in this browser and
+             downloads it; the report is never posted. Step 2 is optional and
+             goes to the same CRM card. -->
+        <div class="xr-signup-slot" id="xr-signup-slot-results">
+        <div class="xr-signup" id="xr-signup-wrap" hidden>
+          <div class="stack stack-16">
+            <h3 class="card__title" id="xr-signup-title" tabindex="-1">Get the full report</h3>
+            <p class="xr-drop__hint" id="xr-signup-intro">Every finding with its fix, the secrets and personal data (masked), the team projection and the patch, in one Markdown file built in this browser. Leave your work email and it downloads right away.</p>
+            <form class="form" id="xr-signup" data-campaign-form novalidate style="gap:16px"
+                  data-success="Thanks. Your report is downloading.">
+              <input type="text" name="company_url" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0" value="">
+              <div class="field-row">
+                <label for="xr-email">Work email</label>
+                <input id="xr-email" name="email" type="email" autocomplete="email" placeholder="you@company.com" required>
+              </div>
+              <!-- Opt-in, unticked by default and unnamed (campaign.js posts no
+                   field from it). Ticking it adds the scan summary to the
+                   answers listed beside the form. -->
+              <div class="xr-share" id="xr-share-wrap" hidden>
+                <label class="check"><input type="checkbox" id="xr-share" aria-describedby="xr-share-hint"> Include my scan summary</label>
+                <p class="xr-drop__hint" id="xr-share-hint">Optional. A few rounded totals from your scan, shown beside this form before you send. Leave it unticked and Corveil gets your email and nothing from the scan.</p>
+              </div>
+              <div class="btn-row">
+                <button class="btn btn--primary" type="submit" id="xr-signup-submit">Sign up and download</button>
+                <button class="btn btn--ghost" type="button" id="xr-signup-cancel">Not now</button>
+              </div>
+              <p class="form__status" role="status" aria-live="polite"></p>
+            </form>
+            <div class="stack stack-12" id="xr-report-ready" hidden>
+              <p class="lead" id="xr-report-ready-title" tabindex="-1">Your report is downloading as <span class="xr-mono">xray-report.md</span>.</p>
+              <div class="btn-row"><button class="btn btn--ghost" type="button" id="xr-report-again">Download it again</button></div>
+            </div>
+            <!-- After a team signup from the pitch. The daily team X-ray is
+                 set up with Corveil: this promises that we get in touch. The
+                 report button shows only when there is a scan to report on. -->
+            <div class="stack stack-12" id="xr-team-ready" hidden>
+              <p class="lead" id="xr-team-ready-title" tabindex="-1">Thanks. We&#8217;ll get in touch to set up the daily team X-ray for your team.</p>
+              <div class="btn-row"><button class="btn btn--ghost" type="button" id="xr-team-report" hidden>Download your full report</button></div>
+            </div>
+            <!-- Step 2, optional. Every named field goes to the signup's card:
+                 company as the company, team_xray as an answer (interest in
+                 setting up the daily team X-ray). A team signup already asked
+                 for it, so its step 2 leaves the question out (its radios are
+                 disabled, and campaign.js sends no disabled field). -->
+            <form class="form" id="xr-details" data-campaign-details="xr-signup" novalidate hidden style="gap:16px"
+                  data-success="Thanks, we've added that to your signup.">
+              <p class="xr-drop__hint" id="xr-details-intro"><b>Optional:</b> two questions so we know who the report is for.</p>
+              <div class="field-row">
+                <label for="xr-company">Company</label>
+                <input id="xr-company" name="company" type="text" autocomplete="organization" maxlength="120">
+              </div>
+              <fieldset id="xr-team-question">
+                <legend>Corveil can run this X-ray over your whole team&#8217;s sessions every day. Would you like us to set it up?</legend>
+                <label class="check"><input type="radio" name="team_xray" value="yes"> Yes, get in touch</label>
+                <label class="check"><input type="radio" name="team_xray" value="maybe"> Maybe</label>
+                <label class="check"><input type="radio" name="team_xray" value="no"> No</label>
+              </fieldset>
+              <div class="btn-row"><button class="btn btn--ghost" type="submit" id="xr-details-submit">Send</button></div>
+              <p class="form__status" role="status" aria-live="polite"></p>
+            </form>
+          </div>
+          <div class="xr-data">
+            <p class="xr-data__title">What happens to your data</p>
+            <ul>
+              <li id="xr-data-report"><b>The report stays with you.</b> It is built in this browser and saved straight to your computer. It is never sent to Corveil or anyone else.</li>
+              <li><b>Signing up sends Corveil</b> your email and only what is listed here, to our CRM, so we can follow up. Your scan summary is listed, and sent, only if you tick the box:
+                <ul class="xr-answers" id="xr-answers"></ul>
+              </li>
+              <li><b>Never sent:</b> commands, file, folder or project names, session titles, findings, or anything from a secret.</li>
+            </ul>
+            <p class="xr-drop__hint">Your transcripts stay in this tab until you clear the results or close it. See our <a href="/privacy">privacy policy</a>.</p>
+          </div>
+        </div>
+        </div>
+
+        <div class="xr-stats" id="xr-stats"></div>
+
+        <div class="stack stack-24" id="xr-exposure-wrap">
+          <div class="stack stack-12">
+            <h3 class="card__title">Secrets and personal data in these transcripts</h3>
+            <p class="xr-drop__hint" id="xr-exposure-sum"></p>
+            <p class="xr-drop__hint">Found in this browser, like the rest. A secret listed here was sent to the model provider and still sits in the transcript on your machine, so rotate it. Values are masked: at most their first 4 characters and their length (secret files are shown by path). None of this is priced or counted in the spend above.</p>
+          </div>
+          <div class="xr-findings" id="xr-exposures"></div>
+        </div>
+
+        <div class="stack stack-24" id="xr-groups-wrap">
+          <h3 class="card__title">Where it goes</h3>
+          <div class="xr-groups" id="xr-groups"></div>
+        </div>
+
+        <div class="stack stack-24" id="xr-days-wrap">
+          <h3 class="card__title">Day by day</h3>
+          <div class="xr-legend"><span><i style="background:rgba(255,247,251,.32)"></i>Spend</span><span><i style="background:var(--pink)"></i>Avoidable</span></div>
+          <div class="xr-groups" id="xr-days"></div>
+        </div>
+
+        <div class="stack stack-24" id="xr-projects-wrap">
+          <h3 class="card__title">By project</h3>
+          <div class="xr-table-wrap">
+            <table class="xr-table">
+              <thead><tr><th>Project</th><th class="num hide-sm">Sessions</th><th class="num">Spend</th><th class="num">Avoidable</th><th class="hide-sm">Biggest cause</th></tr></thead>
+              <tbody id="xr-projects"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="stack stack-24" id="xr-findings-wrap">
+          <h3 class="card__title">What to fix, biggest first</h3>
+          <div class="xr-findings" id="xr-findings"></div>
+          <button class="btn btn--ghost xr-more" id="xr-more" type="button" hidden></button>
+        </div>
+
+        <div class="stack stack-24" id="xr-patch-wrap">
+          <div class="stack stack-12">
+            <h3 class="card__title">Your patch</h3>
+            <p class="xr-drop__hint">Generated only from what these sessions show. Review it, then commit it where your agents read instructions.</p>
+          </div>
+          <div class="xr-patch" id="xr-patch-md-wrap">
+            <div class="xr-patch__head"><span class="xr-patch__file">CLAUDE.md / AGENTS.md</span>
+              <span class="btn-row"><button class="xr-copy" type="button" id="xr-copy-md">Copy</button></span></div>
+            <pre class="xr-code" id="xr-patch-md"></pre>
+          </div>
+          <div class="xr-patch" id="xr-patch-settings-wrap">
+            <div class="xr-patch__head"><span class="xr-patch__file">.claude/settings.json (suggestions)</span>
+              <span class="btn-row"><button class="xr-copy" type="button" id="xr-copy-settings">Copy</button></span></div>
+            <pre class="xr-code" id="xr-patch-settings"></pre>
+          </div>
+          <div class="stack stack-12" id="xr-habits-wrap">
+            <p class="xr-patch__file">For the people driving the agents</p>
+            <ul class="xr-habits" id="xr-habits"></ul>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn--ghost" type="button" id="xr-download">Download the patch</button>
+            <button class="btn btn--ghost" type="button" data-xr-report data-track-cta="report-open-patch">Download the full report</button>
+          </div>
+        </div>
+
+        <div class="stack stack-16" id="xr-project-wrap">
+          <h3 class="card__title">Across your team</h3>
+          <p class="xr-project">
+            <span>If</span><input id="xr-team" type="number" min="1" max="10000" value="10" aria-label="Engineers on your team"><span>engineers work like this, about</span>
+            <b id="xr-team-cost"></b><span>a month is avoidable.</span>
+          </p>
+          <div class="xr-split3" id="xr-team-split"></div>
+          <p class="xr-drop__hint" id="xr-team-basis"></p>
+        </div>
+
+        <details class="xr-method">
+          <summary>How this is counted</summary>
+          <p>Fixed rules, not a model: the same files always give the same result. Spend is every model request in the files at list API prices for the model named in the transcript.</p>
+          <p><b>Wasted tool calls.</b> A call counts once, even when several rules match it. Its cost is the model request that made it: that request&#8217;s input, cache and output tokens, split evenly across the tool calls it made. Oversized results are also charged the cache reads they cause on later requests (up to 100, or until the context is compacted). A shell command that merely exits non-zero, like a search with no match or a failing test, is normal work and is not counted.</p>
+          <p><b>Context rebuilt after idle.</b> A request whose previous request was longer ago than the cache lifetime it wrote with (60 minutes for 1-hour cache writes, 5 minutes for 5-minute ones), and that wrote at least 20k tokens to cache: the cache had expired and the whole context was written again. Cost: the cache-write price of those tokens minus what reading them from cache would have cost. This is an upper bound: once a cache has expired some reload is unavoidable, but <span class="xr-mono">/clear</span> or a fresh session avoids most of it.</p>
+          <p><b>Context past 200k.</b> A request carrying more than 200k tokens of context resends all of it every turn. Cost: the tokens past 200k at the cache-read price, the cheapest way those tokens can be billed. That is what a session split at task boundaries would not have resent.</p>
+          <p>The part of a request already charged to a wasted tool call is left out of both context costs, so no dollar is counted twice.</p>
+          <p><b>Secrets and personal data.</b> Counted, not priced, and kept out of every figure above. The checks look at the commands the agent ran, what tools returned, what it wrote into files and the prompts, up to the first 32 KB of each. Secrets are known key formats (Anthropic, OpenAI, Corveil, GitHub, GitLab, Slack and AWS keys, JWTs, Bearer and Basic credentials, private keys), passwords in URLs, and values assigned to names like <span class="xr-mono">API_KEY</span>, <span class="xr-mono">*_TOKEN</span> or <span class="xr-mono">--password</span> that have letters and digits. Secret files are <span class="xr-mono">.env</span> files (not templates such as <span class="xr-mono">.env.example</span>), <span class="xr-mono">~/.ssh</span>, <span class="xr-mono">~/.aws/credentials</span>, <span class="xr-mono">.pem</span> and <span class="xr-mono">.key</span> files, <span class="xr-mono">.npmrc</span> and <span class="xr-mono">.netrc</span>, read with the read tool or printed by a shell command. Personal data is email addresses (not no-reply or example addresses), Social Security numbers written 123-45-6789 that the SSA could have issued, and card numbers with a card network&#8217;s prefix that pass the Luhn check. Each value counts once per command, result, file write or prompt it appears in. Values are never shown in full, copied or sent.</p>
+          <table>
+            <tbody id="xr-rules"></tbody>
+          </table>
+          <p id="xr-prices"></p>
+          <p>What this page sends: to Google, usage events saying that the page was used and which of its buttons were clicked, such as that a scan ran, the patch was copied, the report was downloaded or the results were cleared, alongside the standard page view every page records. None of these events carries anything about your files or results: no counts, totals, coding agent, categories or findings, and never file contents, file or project names, commands, or model output. Only if you sign up, for the report or the daily team X-ray, does it send Corveil your email and which of the two you asked for. If you ran a scan, you can choose to include your scan summary (rounded totals: which coding agent, how many files, the waste share and avoidable-dollars bands, the biggest category, your team size band and a band for how many secrets, secret files or pieces of personal data were found); it is off unless you tick the box. The report itself never leaves your browser. If you ask us to email you the steps, it sends Corveil your email and that you asked for them, and our email provider sends you that one email. The sample X-ray scans made-up transcripts this site sends to your browser, and a signup from its results says it came from the sample. See our <a href="/privacy">privacy policy</a>.</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ pitch == -->
+  <section class="section section--pink">
+    <div class="container">
+      <div class="stack stack-48">
+        <div class="stack stack-24">
+          <p class="eyebrow">For your whole team</p>
+          <h2 class="h2">Your team does this every day.</h2>
+          <p class="lead measure">This page looks at one laptop, once. With Corveil, your team&#8217;s coding agents send their model traffic through one gateway, so the whole team&#8217;s usage is in one place. Corveil runs the team X-ray on top of it: the same rules, run every day, with each fix filed as a ticket. We set it up with you.</p>
+        </div>
+        <div class="grid grid-3 xr-steps">
+          <article class="card">
+            <span class="num">01</span>
+            <h3 class="card__title">Sessions flow through Corveil.</h3>
+            <p class="card__body">Claude Code, Codex and Cursor connect to the Corveil gateway today. Every request is logged with its model, tokens and cost, under your team&#8217;s keys, budgets and guardrails.</p>
+          </article>
+          <article class="card">
+            <span class="num">02</span>
+            <h3 class="card__title">A daily scan ranks the waste.</h3>
+            <p class="card__body">A Corveil Worker runs these rules over your team&#8217;s sessions every day, ranks the waste in dollars, and traces each item to its cause: a stale <code>CLAUDE.md</code>, a missing flag, a sandbox rule, a session habit.</p>
+          </article>
+          <article class="card">
+            <span class="num">03</span>
+            <h3 class="card__title">Each fix is filed as a ticket.</h3>
+            <p class="card__body">Each fix lands as a GitHub issue with the evidence and the patch attached, so the instruction, tool or permission is fixed once instead of paid for in every session.</p>
+          </article>
+        </div>
+        <div class="split">
+          <div class="stack stack-24">
+            <p class="xr-pays" id="xr-pays">Run the X-ray above to see what your team is paying for calls that go nowhere.</p>
+            <!-- Price comparison goes here once pricing is public: compare the visitor's
+                 projected monthly savings (#xr-team-cost) with the plan for their team size. -->
+            <p class="lead" id="xr-pays-sub">What a daily ticket looks like:</p>
+            <!-- Opens the X-ray signup (campaign "x-ray", intent "team") in
+                 the slot below: a request for Corveil to get in touch and set
+                 up the daily team X-ray. -->
+            <div class="btn-row">
+              <button class="btn btn--primary" style="background:#fff;color:var(--pink-deep)" type="button" id="xr-team-open" data-track-cta="pitch-try" aria-controls="xr-signup-wrap">Set up the daily team X-ray</button>
+            </div>
+            <p class="xr-team-note">Leave your work email and we&#8217;ll get in touch to set it up for your team.</p>
+          </div>
+          <pre class="xr-ticket" id="xr-ticket">## Agent friction: Flag that does not exist (`gh pr view`)
+
+Found: 14 wasted calls, ~2.1M tokens (~$4.80) across 9 sessions
+Fix (Missing flag): agents pass `--body` to `gh pr view`, which does not accept it.
+
+Patch: CLAUDE.md
+- `gh pr view` has no `--body` flag. Check `gh pr view --help` before adding flags.
+
+Example ticket. The figures are illustrative, not from a real team.</pre>
+        </div>
+        <div class="xr-signup-slot" id="xr-signup-slot-pitch"></div>
+      </div>
+    </div>
+  </section>
+
+</main>
+<footer class="footer footer--thin">
+  <div class="footer__inner">
+    <p class="footer__tagline">Awaken Your Advantage.</p>
+    <nav class="footer__center" aria-label="Footer">
+      <a href="/docs">Documentation</a>
+      <a href="/trust">Trust Center</a>
+      <a href="/privacy">Privacy</a>
+    </nav>
+    <p class="footer__legal">&copy; <span data-year>2026</span> Corveil</p>
+  </div>
+</footer>
+
+<script src="/assets/js/site.js" defer></script>
+<script src="/assets/js/campaign.js" defer></script>
+<!-- The analyzer runs in a same-origin Web Worker (xray-worker.js). The page
+     loads it too, for the rule labels and the price table it prints. -->
+<script src="/assets/js/xray-analyzer.js" defer></script>
+<script src="/assets/js/xray-page.js" defer></script>
+</body>
+</html>
