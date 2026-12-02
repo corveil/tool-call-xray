@@ -135,7 +135,7 @@
 .xr-data ul { display: grid; gap: 8px; padding-left: 1.1em; color: var(--text-dim); }
 .xr-data li b { color: var(--text); font-weight: 600; }
 .xr-data code { font-family: var(--mono); font-size: .8125rem; }
-.xr-data a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+.xr-data a, .xr-private a, .xr-method a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
 .xr-cleared { font-size: var(--fs-sm); color: var(--text); border-left: 2px solid var(--pink); padding: 6px 0 6px 12px; }
 .xr-cleared:focus { outline: none; }
 .xr-actions { display: flex; flex-wrap: wrap; gap: 12px; }
@@ -280,7 +280,7 @@
           </p>
           <div class="xr-private" id="xr-private">
             <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1 2.5 3v4.2c0 3.4 2.3 6.4 5.5 7.3 3.2-.9 5.5-3.9 5.5-7.3V3L8 1Zm-1 10L4.3 8.3l1-1L7 9l3.7-3.7 1 1L7 11Z"/></svg>
-            <span>Runs entirely in this page. Your transcripts never leave your browser: they are not uploaded, stored or sent anywhere. Our usage events tell Google that the page was used and which buttons were clicked, and carry nothing about your files or results.</span>
+            <span>Runs entirely in this page. Your transcripts never leave your browser: they are not uploaded, stored or sent anywhere. Our usage events tell Google that the page was used and which buttons were clicked, and carry nothing about your files or results. <a href="https://github.com/corveil/tool-call-xray">Read the source on GitHub</a>.</span>
           </div>
         </div>
 
@@ -548,7 +548,7 @@
             <tbody id="xr-rules"></tbody>
           </table>
           <p id="xr-prices"></p>
-          <p>What this page sends: to Google, usage events saying that the page was used and which of its buttons were clicked, such as that a scan ran, the patch was copied, the report was downloaded or the results were cleared, alongside the standard page view every page records. None of these events carries anything about your files or results: no counts, totals, coding agent, categories or findings, and never file contents, file or project names, commands, or model output. Only if you sign up, for the report or the daily team X-ray, does it send Corveil your email and which of the two you asked for. If you ran a scan, you can choose to include your scan summary (rounded totals: which coding agent, how many files, the waste share and avoidable-dollars bands, the biggest category, your team size band and a band for how many secrets, secret files or pieces of personal data were found); it is off unless you tick the box. The report itself never leaves your browser. If you ask us to email you the steps, it sends Corveil your email and that you asked for them, and our email provider sends you that one email. The sample X-ray scans made-up transcripts this site sends to your browser, and a signup from its results says it came from the sample. See our <a href="/privacy">privacy policy</a>.</p>
+          <p>What this page sends: to Google, usage events saying that the page was used and which of its buttons were clicked, such as that a scan ran, the patch was copied, the report was downloaded or the results were cleared, alongside the standard page view every page records. None of these events carries anything about your files or results: no counts, totals, coding agent, categories or findings, and never file contents, file or project names, commands, or model output. Only if you sign up, for the report or the daily team X-ray, does it send Corveil your email and which of the two you asked for. If you ran a scan, you can choose to include your scan summary (rounded totals: which coding agent, how many files, the waste share and avoidable-dollars bands, the biggest category, your team size band and a band for how many secrets, secret files or pieces of personal data were found); it is off unless you tick the box. The report itself never leaves your browser. If you ask us to email you the steps, it sends Corveil your email and that you asked for them, and our email provider sends you that one email. The sample X-ray scans made-up transcripts this site sends to your browser, and a signup from its results says it came from the sample. The page&#8217;s code is public: <a href="https://github.com/corveil/tool-call-xray">github.com/corveil/tool-call-xray</a>. See our <a href="/privacy">privacy policy</a>.</p>
         </details>
       </div>
     </div>
