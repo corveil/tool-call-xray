@@ -366,7 +366,26 @@
   // over a long run with no "@" rescans it from every position.
   const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
   const maskEmails = (s) => s.replace(/[^\s"'<>()]+/g, (tok) => (tok.includes('@') ? tok.replace(EMAIL, '<email>') : tok));
-  function mask(cmd) {
+  // Claude Code names a project folder after its working folder, with every
+  // character that isn't a letter or digit turned into "-": /Users/jane.doe/dev
+  // becomes -Users-jane-doe-dev. That dashed form turns up inside other paths
+  // (its per-session scratch folder, ~/.claude/projects/...), so the home
+  // folder is masked in that form too. On its own the dashed form can't say
+  // where the name ends (jane.doe and jane-doe look the same), so when the
+  // session's working folder is known its home is masked exactly, and only at
+  // a boundary: with home /Users/jane, -Users-janet-... is someone else's and
+  // stays. Without one, the whole dashed folder name is masked.
+  // The Windows form (C:\Users\jane -> C--Users-jane) follows from the same
+  // rule; it is inferred from the rule, not seen in a transcript.
+  const DASHED_HOME = /(^|[\/\\\s"'=:])(?:[A-Za-z]-)?-(?:Users|home)-[^\/\\\s"']+/g;
+  function maskDashedHome(s, cwd) {
+    const c = String(cwd || '');
+    const home = /^\/(?:Users|home)\/[^/]+/.exec(c) || /^[A-Za-z]:\\Users\\[^\\]+/i.exec(c);
+    if (!home) return s.replace(DASHED_HOME, '$1~');
+    return s.replace(new RegExp(home[0].replace(/[^A-Za-z0-9]/g, '-') + '(?![A-Za-z0-9])', 'g'), '~');
+  }
+  // cwd, when given, is the session's working folder (see maskDashedHome).
+  function mask(cmd, cwd) {
     // Only the first EXAMPLE_MAX characters survive, so a capped input loses nothing shown.
     let s = String(cmd || '');
     if (s.length > COMMAND_CAP) s = s.slice(0, COMMAND_CAP);
@@ -379,15 +398,16 @@
     s = s.replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\/\s@]+@/gi, '$1***@');
     s = maskEmails(s);
     s = s.replace(/(https?:\/\/[^\s?#"']+)[?#][^\s"']*/g, '$1?…');
-    s = s.replace(/\/(?:Users|home)\/[^/\s"']+/g, '~');
+    s = maskDashedHome(s.replace(/\/(?:Users|home)\/[^/\s"']+/g, '~'), cwd);
     s = s.replace(/[A-Za-z0-9_+=-]{24,}/g, '***');
     return truncate(s.replace(/\s+/g, ' ').trim(), EXAMPLE_MAX);
   }
-  function maskPath(p) {
+  function maskPath(p, cwd) {
     let s = String(p || '');
     for (const [, re] of SECRET_PATTERNS) s = s.replace(re, '***');
     s = maskEmails(s);
     s = s.replace(/^[A-Za-z]:\\Users\\[^\\]+/i, '~').replace(/\/(?:Users|home)\/[^/\s"']+/g, '~');
+    s = maskDashedHome(s, cwd);
     return truncate(s, EXAMPLE_MAX);
   }
   // Names that end up in finding titles, copied tickets and the generated
@@ -405,19 +425,19 @@
     }
     return digits >= 4 || flips >= 3;
   }
-  function scrubLabel(v) {
+  function scrubLabel(v, cwd) {
     let s = String(v || '');
     for (const [, re] of SECRET_PATTERNS) s = s.replace(re, '***');
     s = s.replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\/\s@]+@/gi, '$1***@');
     s = maskEmails(s);
-    s = s.replace(/\/(?:Users|home)\/[^/\s"']+/g, '~');
+    s = maskDashedHome(s.replace(/\/(?:Users|home)\/[^/\s"']+/g, '~'), cwd);
     s = s.replace(/[A-Za-z0-9+/=_-]+/g, (run) => (looksRandom(run) ? '***' : run));
     return truncate(s, EXAMPLE_MAX);
   }
   const MASKED = (s) => String(s).includes('***');
-  function example(c) {
-    if (c.shell) return mask(c.command);
-    if (c.path) return c.name + ' ' + maskPath(c.path);
+  function example(c, cwd) {
+    if (c.shell) return mask(c.command, cwd);
+    if (c.path) return c.name + ' ' + maskPath(c.path, cwd);
     return truncate(c.name + (c.keys.length ? '(' + c.keys.join(', ') + ')' : ''), EXAMPLE_MAX);
   }
 
@@ -862,7 +882,7 @@
       // A read of a secrets file exposes it once its result comes back without
       // an error. No result (an interrupted session) means nothing was read.
       if (c.sensitive.length && r && !r.isError) {
-        for (const [t, path] of c.sensitive) recordExposure(p.exposures, 'sensitive_file_read', t, path, maskPath(path));
+        for (const [t, path] of c.sensitive) recordExposure(p.exposures, 'sensitive_file_read', t, path, maskPath(path, p.cwd));
       }
       if (c.instrLen > p.instr.length) c.instrLen = p.instr.length;
     }
@@ -909,7 +929,7 @@
     // breakdown, so a call several rules match is counted once there too.
     const owner = new Map();
     const add = (f, wastedIdx) => {
-      f = Object.assign({}, f, { tool: scrubLabel(f.tool), verb: scrubLabel(f.verb), detail: scrubLabel(f.detail) });
+      f = Object.assign({}, f, { tool: scrubLabel(f.tool, p.cwd), verb: scrubLabel(f.verb, p.cwd), detail: scrubLabel(f.detail, p.cwd) });
       const key = [f.kind, f.tool, f.verb, f.detail || ''].join('\u0000');
       let g = findings.get(key);
       if (!g) {
@@ -932,7 +952,7 @@
       failed++;
       if (!c.friction) continue;
       add({ kind: c.kind, tool: c.tool, verb: c.verb, detail: c.detail, occurrences: 1, shell: c.shell,
-        fromInstructions: fromInstructions(p.instr.slice(0, c.instrLen), c), example: example(c) }, [c.idx]);
+        fromInstructions: fromInstructions(p.instr.slice(0, c.instrLen), c), example: example(c, p.cwd) }, [c.idx]);
     }
 
     // Retry chains: a friction failure followed directly by more calls of the
@@ -944,13 +964,13 @@
         if (calls[j].failed) { failedIdx.push(calls[j].idx); j++; continue; }
         j++; break;
       }
-      if (j - i >= 2) add({ kind: 'retry', tool: calls[i].tool, verb: calls[i].verb, occurrences: j - i - 1, shell: calls[i].shell, example: example(calls[i]) }, failedIdx);
+      if (j - i >= 2) add({ kind: 'retry', tool: calls[i].tool, verb: calls[i].verb, occurrences: j - i - 1, shell: calls[i].shell, example: example(calls[i], p.cwd) }, failedIdx);
       i = j;
     }
 
     // Poll loops: sleeps, and one identical command repeated close together.
     for (const c of calls) {
-      if (c.shell && c.sleeps) add({ kind: 'poll_loop', tool: 'shell', verb: 'sleep', detail: 'sleep', occurrences: 1, shell: true, example: example(c) }, [c.idx]);
+      if (c.shell && c.sleeps) add({ kind: 'poll_loop', tool: 'shell', verb: 'sleep', detail: 'sleep', occurrences: 1, shell: true, example: example(c, p.cwd) }, [c.idx]);
     }
     const open = new Map(); const runs = [];
     const flush = (cmd) => { const r = open.get(cmd); if (r && r.length >= POLL_REPEAT_MIN) runs.push(r); open.delete(cmd); };
@@ -967,7 +987,7 @@
     for (const run of runs) {
       const first = calls[run[0]];
       add({ kind: 'poll_loop', tool: first.tool, verb: first.verb, detail: 'repeated identical command', shell: true,
-        occurrences: run.length, example: example(first) }, run.slice(1).map((k) => calls[k].idx));
+        occurrences: run.length, example: example(first, p.cwd) }, run.slice(1).map((k) => calls[k].idx));
     }
 
     // A denied sandboxed call rerun outside the sandbox: the denied attempt
@@ -979,7 +999,7 @@
         const prev = calls[k];
         if (prev.shell && !prev.escalated && prev.failed && prev.tool === c.tool && !credited.has(k)) {
           credited.add(k);
-          add({ kind: 'sandbox_escalation', tool: c.tool, verb: c.tool, occurrences: 1, shell: true, example: example(prev) }, [prev.idx]);
+          add({ kind: 'sandbox_escalation', tool: c.tool, verb: c.tool, occurrences: 1, shell: true, example: example(prev, p.cwd) }, [prev.idx]);
           break;
         }
       }
@@ -994,7 +1014,7 @@
       const identical = calls.slice(i, j).every((x) => x.shell && norm(x.command) === norm(c.command));
       if (n >= CALL_RUN_MIN && eligible && !identical) {
         const idx = []; for (let k = i + 1; k < j; k++) idx.push(calls[k].idx);
-        add({ kind: 'call_run', tool: c.tool, verb: c.verb, detail: 'consecutive calls', occurrences: n, shell: c.shell, example: example(c) }, idx);
+        add({ kind: 'call_run', tool: c.tool, verb: c.verb, detail: 'consecutive calls', occurrences: n, shell: c.shell, example: example(c, p.cwd) }, idx);
       }
       i = j;
     }
@@ -1006,7 +1026,7 @@
       if (c.shell && /\b(sed -i|>|tee|mv|cp|git (checkout|reset|stash|pull|merge|rebase))\b/.test(c.command)) { seen.clear(); continue; }
       if (!c.read || !c.readKey || c.failed) continue;
       const n = (seen.get(c.readKey) || 0) + 1; seen.set(c.readKey, n);
-      if (n >= REREAD_MIN) add({ kind: 'reread', tool: c.tool, verb: c.verb, detail: 'same file, unchanged', occurrences: 1, example: example(c) }, [c.idx]);
+      if (n >= REREAD_MIN) add({ kind: 'reread', tool: c.tool, verb: c.verb, detail: 'same file, unchanged', occurrences: 1, example: example(c, p.cwd) }, [c.idx]);
     }
 
     // Oversized results: a big tool result is reread (from cache) on every
@@ -1023,7 +1043,7 @@
       c.req.carry = (c.req.carry || 0) + carryCost;
       c.req.carryTok = (c.req.carryTok || 0) + tokens * later;
       add({ kind: 'oversized_output', tool: c.tool, verb: c.verb, detail: 'over 10k tokens in one result',
-        occurrences: 1, example: example(c), carryTokens: tokens * later, carryCost }, []);
+        occurrences: 1, example: example(c, p.cwd), carryTokens: tokens * later, carryCost }, []);
     }
 
     // ---- per-request accounting

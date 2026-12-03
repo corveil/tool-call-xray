@@ -435,6 +435,58 @@ test('file paths in examples hide the home folder and emails', () => {
   assert.equal(X.maskPath('/tmp/jane.doe@example.com/a'), '/tmp/<email>/a');
 });
 
+// Claude Code names folders after the working folder with every non-letter,
+// non-digit turned into "-", so the home folder also appears dashed inside
+// other paths, such as its per-session scratch folder.
+const SCRATCH = '/private/tmp/claude/claude-501/-Users-jane-dev-api/scratchpad/notes.md';
+const DOTTED_SCRATCH = '/private/tmp/claude/claude-501/-Users-jane-doe-dev-api/scratchpad';
+
+test('file paths in examples hide the home folder in its dashed form too', () => {
+  // The session's home is known from its working folder: masked exactly.
+  assert.equal(X.maskPath(SCRATCH, '/Users/jane/dev/api'), '/private/tmp/claude/claude-501/~-dev-api/scratchpad/notes.md');
+  assert.equal(X.maskPath('/tmp/claude/-home-sam-work/x', '/home/sam/work'), '/tmp/claude/~-work/x');
+  // A name with "." or "-" is masked whole, with no tail left behind.
+  assert.equal(X.maskPath(DOTTED_SCRATCH + '/a.md', '/Users/jane.doe/dev/api'), '/private/tmp/claude/claude-501/~-dev-api/scratchpad/a.md');
+  assert.equal(X.maskPath('/tmp/claude/-Users-jane-doe-x/a', '/Users/jane-doe'), '/tmp/claude/~-x/a');
+  // Another user's dashed folder isn't partly masked.
+  assert.equal(X.maskPath('/tmp/claude/-Users-janet-dev/a', '/Users/jane/dev'), '/tmp/claude/-Users-janet-dev/a');
+  // Windows (C:\Users\jane is C--Users-jane by the same rule).
+  assert.equal(X.maskPath('C:\\tmp\\C--Users-jane-dev\\a', 'C:\\Users\\jane\\dev'), 'C:\\tmp\\~-dev\\a');
+  // No working folder: the whole dashed folder name is masked.
+  assert.equal(X.maskPath(SCRATCH), '/private/tmp/claude/claude-501/~/scratchpad/notes.md');
+  assert.equal(X.maskPath(DOTTED_SCRATCH + '/a.md'), '/private/tmp/claude/claude-501/~/scratchpad/a.md');
+  assert.equal(X.maskPath('/tmp/claude/-home-sam-work/x', '/srv/app'), '/tmp/claude/~/x');
+  assert.equal(X.maskPath('/tmp/C--Users-jane-dev/a'), '/tmp/~/a');
+});
+
+test('commands and labels hide the dashed home folder', () => {
+  assert.equal(X.mask('cat ' + SCRATCH, '/Users/jane/dev/api'), 'cat /private/tmp/claude/claude-501/~-dev-api/scratchpad/notes.md');
+  assert.equal(X.mask('cat ' + SCRATCH), 'cat /private/tmp/claude/claude-501/~/scratchpad/notes.md');
+  assert.equal(X.mask('ls /tmp/-Users-janet-dev', '/Users/jane'), 'ls /tmp/-Users-janet-dev');
+  // Words that only look like the pattern are kept.
+  assert.equal(X.mask('git checkout feature-home-page'), 'git checkout feature-home-page');
+  assert.equal(X.scrubLabel('-Users-jane-dev-api', '/Users/jane/dev/api'), '~-dev-api');
+  assert.equal(X.scrubLabel('-Users-jane-dev-api'), '~');
+  assert.equal(X.scrubLabel('open -Users-jane-doe-dev-api failed', '/Users/jane.doe'), 'open ~-dev-api failed');
+});
+
+test('finding examples and exposures never carry the dashed home folder', () => {
+  const edit = { name: 'Edit', input: { file_path: DOTTED_SCRATCH + '/plan.md', old_string: 'a', new_string: 'b' }, err: 'String to replace not found in file.' };
+  const read = { name: 'Read', input: { file_path: DOTTED_SCRATCH + '/.env' }, out: 'PORT=3000' };
+  const a = scan(claude([{ calls: [edit] }, { calls: [read] }], { cwd: '/Users/jane.doe/dev/api' }), 'a.jsonl');
+  assert.equal(find(a, 'edit_mismatch').example, 'Edit /private/tmp/claude/claude-501/~-dev-api/scratchpad/plan.md');
+  // Each session masks its own home: in a session whose home is /Users/jane,
+  // another user's -Users-janet folder is left whole.
+  const other = { name: 'Edit', input: { file_path: '/tmp/claude/-Users-janet-dev/plan.md', old_string: 'a', new_string: 'b' }, err: 'String to replace not found in file.' };
+  const b = scan(claude([{ calls: [other] }], { cwd: '/Users/jane/web' }), 'b.jsonl');
+  assert.equal(find(b, 'edit_mismatch').example, 'Edit /tmp/claude/-Users-janet-dev/plan.md');
+  const r = X.aggregate([a, b]);
+  const shown = JSON.stringify([r.items, r.exposures]);
+  assert.ok(!/-Users-jane-doe|jane\.doe/.test(shown), 'dashed home in report: ' + shown);
+  assert.deepEqual(r.exposures.find((e) => e.kind === 'sensitive_file_read').fingerprints,
+    ['/private/tmp/claude/claude-501/~-dev-api/scratchpad/.env']);
+});
+
 test('project names drop the home folder from Claude Code folder names', () => {
   const s = X.analyzeText(claude([bash('ls')]).replace(/"cwd":"[^"]*",/g, ''), 'a.jsonl', '-Users-jane-dev-acme-api/a.jsonl');
   assert.equal(s.project, 'dev-acme-api');
