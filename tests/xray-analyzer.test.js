@@ -772,3 +772,81 @@ test('exposure: topType is the most serious type found, not the most frequent', 
   assert.equal(exp(r, 'pii_in_output', 'email').values, 50);
   assert.equal(r.exposureTotals.topType, 'aws_access_key');
 });
+
+// ------------------------------------------------ api-request-blob lines --
+// Claude Code 2.1 writes `api-request-blob` lines: copies of the messages sent
+// in each API request, with no timestamp, id or usage. This adds them the way
+// Claude Code does: before each model request, one blob line per message in
+// the conversation so far, plus one for the system prompt.
+function withBlobs(text, system = 'You are a coding agent.') {
+  const out = [];
+  const sent = [];
+  const blob = (message) => JSON.stringify({ type: 'api-request-blob', sessionId: 'sess-0001', hash: `h${out.length}`, message });
+  for (const line of text.split('\n').filter(Boolean)) {
+    const o = JSON.parse(line);
+    if (o.type === 'assistant') {
+      out.push(blob({ role: 'system', content: [{ type: 'text', text: system }] }));
+      for (const m of sent) out.push(blob(m));
+    }
+    out.push(line);
+    if (o.message) sent.push({ role: o.message.role, content: o.message.content });
+  }
+  return out.join('\n') + '\n';
+}
+
+const blobSteps = () => [
+  bash('ls --nope', 'ls: unrecognized option --nope'),
+  bash('ls'),
+  bash('npm test', 'Operation not permitted'),
+  bash('npm test', undefined, { input: { command: 'npm test', dangerouslyDisableSandbox: true } }),
+  call('Read', { file_path: '/Users/example/dev/app/README.md' }, 'readme'),
+  call('Read', { file_path: '/Users/example/dev/app/README.md' }, 'readme'),
+  call('Read', { file_path: '/Users/example/dev/app/README.md' }, 'readme'),
+  ...[1, 2, 3, 4, 5, 6].map((n) => bash(`gh issue view ${n}`)),
+  bash(`AWS_ACCESS_KEY_ID=${FAKE.aws} aws s3 ls`),
+  bash('cat .env', undefined, { out: `DB_PASSWORD=${FAKE.dbPassword}\n` }),
+  call('Write', { file_path: '/Users/example/dev/app/config.js', content: `export const key = "${FAKE.corveil}";\n` }, 'ok'),
+];
+
+test('api-request-blob lines add no call, request, finding or exposure occurrence', () => {
+  const plain = claude(blobSteps(), { instructions: `Fix the tests. Contact ${FAKE.email} if stuck.` });
+  const blobbed = withBlobs(plain);
+  assert.ok(blobbed.includes('"role":"assistant","content":[{"type":"tool_use"'), 'an assistant blob repeats a tool_use');
+  assert.ok(blobbed.includes('"role":"user","content":[{"type":"tool_result"'), 'a user blob repeats a tool_result');
+  const a = report(plain);
+  const b = report(blobbed);
+  assert.ok(a.totals.toolCalls > 0 && a.totals.wastedCalls > 0 && a.totals.escalatedCalls > 0, 'the transcript has calls, waste and escalations');
+  for (const k of ['reread', 'call_run', 'sandbox_escalation']) assert.ok(a.items.some((i) => i.kind === k), `${k} is found`);
+  assert.deepEqual(b.totals, a.totals);
+  assert.deepEqual(b.kinds, a.kinds);
+  assert.deepEqual(b.items.map((i) => [i.kind, i.tool, i.verb, i.occurrences, i.wastedCalls, i.wastedCost]),
+    a.items.map((i) => [i.kind, i.tool, i.verb, i.occurrences, i.wastedCalls, i.wastedCost]));
+  assert.ok(a.exposures.length >= 4, 'the transcript has exposures');
+  assert.deepEqual(b.exposures, a.exposures, 'blob copies of exposed values add no occurrences');
+  assert.deepEqual(b.exposureTotals, a.exposureTotals);
+  assert.deepEqual(b.patch, a.patch);
+});
+
+test('api-request-blob lines: a value only a blob line carries is reported once', () => {
+  // The system prompt reaches the model only through blob lines.
+  const plain = claude([bash('ls'), bash('pwd'), bash('git status')]);
+  const blobbed = withBlobs(plain, `Deploy key for this repo: ${FAKE.github}`);
+  assert.equal((blobbed.match(new RegExp(FAKE.github, 'g')) || []).length, 3, 'the secret is in three blob lines');
+  const a = report(plain);
+  const b = report(blobbed);
+  assert.ok(!exp(a, 'secret_in_prompt'));
+  const e = exp(b, 'secret_in_prompt', 'github_token');
+  assert.ok(e, 'a secret sent only in a blob line is still an exposure');
+  assert.equal(e.values, 1);
+  assert.equal(e.occurrences, 1, 'repeated blob copies count once');
+  assert.deepEqual(b.totals, a.totals);
+});
+
+test('api-request-blob lines are skipped by type: Codex rollouts and id-less assistant lines are unchanged', () => {
+  // A real assistant line with no id still opens a request; only the blob type is skipped.
+  const noId = JSON.stringify({ type: 'assistant', timestamp: at(1), message: { role: 'assistant', model: 'claude-opus-5-5', usage: ZERO, content: [{ type: 'tool_use', id: 'tu_x', name: 'Bash', input: { command: 'ls' } }] } }) + '\n';
+  assert.equal(scan(noId).totals.toolCalls, 1);
+  assert.equal(scan(noId).totals.requests, 1);
+  const c = codex([{ cmd: 'ls' }, { cmd: 'ls' }]);
+  assert.deepEqual(scan(c).totals, scan(c + JSON.stringify({ type: 'api-request-blob', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'c0', name: 'shell', input: { command: 'ls' } }] } }) + '\n').totals);
+});

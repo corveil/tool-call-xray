@@ -601,6 +601,13 @@
     if (!e) { e = { kind, type, key: h, fingerprint: shown || fingerprint(type, value), occurrences: 0 }; map.set(key, e); }
     e.occurrences++;
   }
+  // Scan what a tool call's input exposes: the command a shell call ran, or
+  // the text a write put into a file.
+  function scanCallInput(map, shell, write, input) {
+    input = input && typeof input === 'object' ? input : {};
+    if (shell) scanExposure(map, rawCommand(input), 'secret_in_command', null);
+    else if (write) scanExposure(map, writtenText(input), 'secret_in_file', null);
+  }
   // Scan one text (a command, a tool result, a file write or a prompt). Each
   // value counts once per text.
   function scanExposure(map, text, secretKind, piiKind) {
@@ -669,8 +676,8 @@
         readKey: '', failed: false, friction: false, kind: '', detail: '', instrLen: p.instr.length,
         req, resultChars: 0, sensitive: [],
       };
+      scanCallInput(p.exposures, c.shell, c.write, input);
       if (c.shell) {
-        scanExposure(p.exposures, rawCommand(input), 'secret_in_command', null);
         c.command = commandFromInput(input);
         c.sensitive = shellReads(c.command);
         c.escalated = input.dangerouslyDisableSandbox === true || input.dangerouslyDisableSandbox === 'true' ||
@@ -683,11 +690,45 @@
         if (c.read) c.readKey = [c.path, input.offset || '', input.limit || '', input.pages || ''].join('|');
         const t = c.read && typeof c.path === 'string' ? sensitiveFile(c.path) : '';
         if (t) c.sensitive = [[t, c.path]];
-        if (c.write) scanExposure(p.exposures, writtenText(input), 'secret_in_file', null);
       }
       if (req) req.calls++;
       p.calls.push(c);
       return c;
+    };
+
+    // Claude Code 2.1 also writes `api-request-blob` lines. Each holds a copy
+    // of one message as it went out in an API request: no timestamp, no id,
+    // no usage, and every tool_use in it repeats one already on a real
+    // assistant line. They are not turns, so they add no call, no request, no
+    // tool result and no instruction text.
+    //
+    // They are still scanned for exposed values. The copy was sent to the
+    // model, and some text is in the transcript only this way (the system
+    // prompt, for one), so a secret found only in a blob line is a real
+    // exposure and is reported. Blob lines repeat the
+    // same messages request after request, so their hits go to a map of their
+    // own and never add occurrences: after the parse, a value that no real
+    // line carries is reported once per transcript, and one that a real line
+    // carries keeps the real lines' count. Blob lines carry no isMeta flag, so
+    // their user text is scanned as prompt text even when the real line was a
+    // harness message.
+    const blobExposures = newExposures();
+    const blob = (msg) => {
+      if (!msg || typeof msg !== 'object') return;
+      const role = msg.role;
+      const content = typeof msg.content === 'string' ? [{ type: 'text', text: msg.content }]
+        : Array.isArray(msg.content) ? msg.content : [];
+      for (const b of content) {
+        if (!b) continue;
+        if (b.type === 'tool_use') {
+          const lname = String(b.name || '').toLowerCase();
+          scanCallInput(blobExposures, SHELL_TOOLS.has(lname), WRITE_TOOLS.has(lname), b.input);
+        } else if (b.type === 'tool_result') {
+          scanExposure(blobExposures, resultText(b.content), 'secret_in_output', 'pii_in_output');
+        } else if (role !== 'assistant' && b.type === 'text' && typeof b.text === 'string') {
+          scanExposure(blobExposures, b.text, 'secret_in_prompt', 'pii_in_prompt');
+        }
+      }
     };
 
     let start = 0;
@@ -758,6 +799,11 @@
       }
 
       // ---- Claude Code session
+      if (type === 'api-request-blob') {
+        p.harness = p.harness || 'Claude Code';
+        blob(o.message);
+        continue;
+      }
       if (type === 'summary' && o.summary) p.title = p.title || o.summary;
       if (type === 'custom-title' && o.customTitle) p.title = o.customTitle;
       if (type === 'system' && o.subtype === 'compact_boundary') p.compactions.push(p.requests.length);
@@ -819,6 +865,9 @@
         for (const [t, path] of c.sensitive) recordExposure(p.exposures, 'sensitive_file_read', t, path, maskPath(path));
       }
       if (c.instrLen > p.instr.length) c.instrLen = p.instr.length;
+    }
+    for (const [k, e] of blobExposures) {
+      if (!p.exposures.has(k)) { e.occurrences = 1; p.exposures.set(k, e); }
     }
     return p;
   }
@@ -1478,7 +1527,7 @@
     return { fixKind: 'Investigate', fix: 'Check how the agent uses ' + q(v) + '.' };
   }
 
-  const VERSION = 'xray-v3';
+  const VERSION = 'xray-v3.1';
   const api = { analyzeText, aggregate, patches, priceFor, mask, maskPath, scrubLabel, COMMAND_CAP, isReadOnly, KIND, PRICES, PRICES_AS_OF, LONG_CONTEXT, IDLE_MIN_WRITE, CONTEXT_KINDS: Array.from(CONTEXT_KINDS), VERSION,
     EXPOSURE_KINDS, EXPOSURE_TYPES, EXPOSURE_CAP, exposureTicket };
   root.ToolCallXray = api;
