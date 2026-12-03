@@ -1,7 +1,8 @@
 /* Campaign page helper.
  *
- * Every page under /c/<slug> loads this after site.js, and so does the
- * Tool-Call X-ray at /x-ray (data-campaign="x-ray"). It does
+ * Every page under /c/<slug> loads this after site.js, and so do the
+ * Tool-Call X-ray at /x-ray (data-campaign="x-ray") and the Halcyon chat page
+ * at /halcyon (data-campaign="halcyon"). It does
  * four things:
  *
  * 1. track(event, props): sends one of the campaign GA4 events below, always
@@ -72,7 +73,12 @@
     patch_download: true,
     ticket_copy: true,
     report_download: true,
-    results_clear: true
+    results_clear: true,
+    // Halcyon (/halcyon) only: a chat message was sent (how it was written,
+    // and which turn), and what the in-browser scan found in it, as a count
+    // per category. Never the message.
+    chat_send: true,
+    leak_reveal: true
   };
   // The only event parameters track() forwards, besides `campaign`. Each is
   // a label the page chose (which button, plan, video, demo, quiz or form) or a
@@ -85,9 +91,17 @@
   // `sample` ("yes" when the scan was the sample X-ray). It
   // sends nothing about the scan or its results, so there is
   // no param here for a count, band, harness, category or exposure type.
+  //
+  // Halcyon adds `source` (typed, sample or file), `turn` (1, 2, ...) and one
+  // leak_<category> count per kind of data its scanner found (halcyon-scan.js
+  // CATEGORIES). A leak_ param is forwarded only as a number: it is a count
+  // the page computed, never the text it came from.
   var PARAMS = {
     cta: true, plan: true, video: true, sim: true, quiz: true, score: true, tier: true, form: true,
-    patch: true, sample: true
+    patch: true, sample: true,
+    source: true, turn: true,
+    leak_email: true, leak_phone: true, leak_card: true, leak_ssn: true, leak_bank: true, leak_api_key: true,
+    leak_password: true, leak_db_url: true, leak_token: true, leak_person: true
   };
   var PARAM_MAX = 60;
   var UTM_FIELDS = ["utm_source", "utm_medium", "utm_campaign", "utm_content"];
@@ -111,6 +125,10 @@
       for (var k in PARAMS) {
         if (!Object.prototype.hasOwnProperty.call(props, k)) continue;
         var v = props[k];
+        if (k.indexOf("leak_") === 0) {
+          if (typeof v === "number" && isFinite(v)) params[k] = v;
+          continue;
+        }
         if (typeof v === "string" && v.length <= PARAM_MAX) params[k] = v;
         else if (typeof v === "number" && isFinite(v)) params[k] = v;
       }
