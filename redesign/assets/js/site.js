@@ -85,7 +85,7 @@
           '<a class="menu__nested" href="/corvus">Corvus</a>',
           '<a class="menu__nested" href="/workforce">Workforce</a>',
           '<a class="menu__nested" href="/builder">Builder</a>',
-          '<a class="menu__nested" href="/governance">Governance</a>',
+          '<a class="menu__nested" href="/governance">AI Gateway</a>',
         '</div>',
         '<a href="/use-cases">Use Cases</a>',
         '<a href="/getting-started">Try Corveil</a>',
