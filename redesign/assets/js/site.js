@@ -234,6 +234,12 @@
         source: "getting-started",
         company_url: honeypot ? honeypot.value : ""
       };
+      // `?ref=docs` on the link that brought the visitor here:
+      // the docs' Try Corveil links carry it, so a trial request that started
+      // in the docs can be counted. The server keeps only allowlisted values.
+      var ref = "";
+      try { ref = new URLSearchParams(window.location.search).get("ref") || ""; } catch (err) { ref = ""; }
+      if (ref) payload.ref = ref;
       status.textContent = "Sending…";
       status.style.color = "var(--text-dim)";
       if (submit) submit.disabled = true;
@@ -246,7 +252,9 @@
         status.textContent = "Thanks — we review requests in small batches and will email you when your workspace is ready.";
         status.style.color = "var(--text-dim)";
         if (typeof window.gtag === "function") {
-          window.gtag("event", "waitlist_signup", { source: "getting-started" });
+          var gaParams = { source: "getting-started" };
+          if (ref) gaParams.ref = ref;
+          window.gtag("event", "waitlist_signup", gaParams);
         }
       }).catch(function () {
         status.textContent = "Something went wrong. Please try again.";
