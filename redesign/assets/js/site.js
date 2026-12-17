@@ -88,7 +88,7 @@
           '<a class="menu__nested" href="/governance">AI Gateway</a>',
         '</div>',
         '<a href="/use-cases">Use Cases</a>',
-        '<a href="/getting-started">Try Corveil</a>',
+        '<a href="https://corveil.io/ui/signup">Try Corveil</a>',
         '<a href="/company">Company</a>',
         '<a href="https://corveil.io/">Log In <span aria-hidden="true">↗</span></a>',
       '</nav>'
@@ -191,76 +191,4 @@
     var href = (a.getAttribute("href") || "").split("#")[0];
     if (href === here) a.setAttribute("aria-current", "page");
   });
-
-  /* --------------------------------------- Try Corveil trial request */
-  // HTMLFormElement.name is the form's own name attribute, not <input name="name">.
-  // Read fields through the elements collection so that collision cannot empty
-  // the trial request payload.
-  function fieldValue(form, fieldName) {
-    var el = form.elements.namedItem(fieldName);
-    return (el && el.value || "").trim();
-  }
-
-  var waitlistForm = document.querySelector("[data-waitlist-form]");
-  if (waitlistForm) {
-    waitlistForm.addEventListener("submit", function (e) {
-      e.preventDefault();
-      var status = waitlistForm.querySelector(".form__status");
-      var submit = waitlistForm.querySelector('button[type="submit"]');
-      if (!status) return;
-      var missing = Array.prototype.filter.call(
-        waitlistForm.querySelectorAll("[required]"),
-        function (el) { return !el.value.trim(); }
-      );
-      if (missing.length) {
-        status.textContent = "Please complete the required fields.";
-        status.style.color = "var(--pink-bright)";
-        missing[0].focus();
-        return;
-      }
-      var email = fieldValue(waitlistForm, "email");
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        status.textContent = "Please enter a valid email address.";
-        status.style.color = "var(--pink-bright)";
-        var emailInput = waitlistForm.elements.namedItem("email");
-        if (emailInput && emailInput.focus) emailInput.focus();
-        return;
-      }
-      var honeypot = waitlistForm.querySelector('[name="company_url"]');
-      var payload = {
-        email: email,
-        name: fieldValue(waitlistForm, "name"),
-        company: fieldValue(waitlistForm, "company"),
-        source: "getting-started",
-        company_url: honeypot ? honeypot.value : ""
-      };
-      // `?ref=docs` on the link that brought the visitor here:
-      // the docs' Try Corveil links carry it, so a trial request that started
-      // in the docs can be counted. The server keeps only allowlisted values.
-      var ref = "";
-      try { ref = new URLSearchParams(window.location.search).get("ref") || ""; } catch (err) { ref = ""; }
-      if (ref) payload.ref = ref;
-      status.textContent = "Sending…";
-      status.style.color = "var(--text-dim)";
-      if (submit) submit.disabled = true;
-      fetch("/api/waitlist", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-      }).then(function (res) {
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        status.textContent = "Thanks — we review requests in small batches and will email you when your workspace is ready.";
-        status.style.color = "var(--text-dim)";
-        if (typeof window.gtag === "function") {
-          var gaParams = { source: "getting-started" };
-          if (ref) gaParams.ref = ref;
-          window.gtag("event", "waitlist_signup", gaParams);
-        }
-      }).catch(function () {
-        status.textContent = "Something went wrong. Please try again.";
-        status.style.color = "var(--pink-bright)";
-        if (submit) submit.disabled = false;
-      });
-    });
-  }
 })();
