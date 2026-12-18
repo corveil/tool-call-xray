@@ -4,7 +4,7 @@
  * Tool-Call X-ray at /x-ray (data-campaign="x-ray"), the Halcyon chat page
  * at /halcyon (data-campaign="halcyon") and Record now, read later at
  * /record-now (data-campaign="pqc"). It does
- * four things:
+ * five things:
  *
  * 1. track(event, props): sends one of the campaign GA4 events below, always
  *    with `campaign` set to the page's slug. Unknown event names are refused,
@@ -47,6 +47,13 @@
  * form_start counts a focus only when the visitor moved it there (a click,
  * a tap or Tab), not when a page focuses the email field as its dialog
  * opens: that would count every dialog opened as a form started.
+ *
+ * 5. Sign-up attribution. When the visitor follows a link to Corveil's
+ *    sign-up (a path of /ui/signup), it adds `campaign=<slug>` and the page
+ *    URL's utm_source / utm_medium / utm_campaign / utm_content to it, so the
+ *    trial they start records which campaign brought them. A parameter the
+ *    link already sets is kept. It runs at click time, so the markup's hrefs
+ *    stay exactly as written.
  *
  * The email address and other typed fields never go to GA4: track() forwards
  * only the label keys in PARAMS. Nothing is kept
@@ -188,6 +195,31 @@
     return out;
   }
 
+  // Adds the campaign and the page's UTMs to a link to Corveil's sign-up,
+  // without overriding anything the link already carries.
+  function addSignupAttribution(link) {
+    var url;
+    try {
+      url = new URL(link.getAttribute("href"), window.location.href);
+    } catch (e) {
+      return;
+    }
+    if (url.pathname !== "/ui/signup") return;
+    var params = linkParams();
+    var changed = false;
+    if (!url.searchParams.has("campaign")) {
+      url.searchParams.set("campaign", campaign);
+      changed = true;
+    }
+    UTM_FIELDS.forEach(function (key) {
+      if (params[key] && !url.searchParams.has(key)) {
+        url.searchParams.set(key, params[key]);
+        changed = true;
+      }
+    });
+    if (changed) link.setAttribute("href", url.toString());
+  }
+
   window.corveilCampaign = {
     campaign: campaign,
     track: track,
@@ -209,6 +241,8 @@
     }
     var cta = target.closest("[data-track-cta]");
     if (cta) track("cta_click", { cta: cta.getAttribute("data-track-cta") });
+    var link = target.closest("a[href]");
+    if (link) addSignupAttribution(link);
   });
 
   Array.prototype.forEach.call(document.querySelectorAll("video[data-track-video]"), function (v) {
