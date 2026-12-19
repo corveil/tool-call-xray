@@ -2,8 +2,9 @@
  *
  * Every page under /c/<slug> loads this after site.js, and so do the
  * Tool-Call X-ray at /x-ray (data-campaign="x-ray"), the Halcyon chat page
- * at /halcyon (data-campaign="halcyon") and Record now, read later at
- * /record-now (data-campaign="pqc"). It does
+ * at /halcyon (data-campaign="halcyon"), Record now, read later at
+ * /record-now (data-campaign="pqc") and Spot the Agent Risk at
+ * /review-bottleneck (data-campaign="review-bottleneck"). It does
  * five things:
  *
  * 1. track(event, props): sends one of the campaign GA4 events below, always
@@ -94,7 +95,15 @@
     pq_play: true,
     pq_finish: true,
     pq_mode: true,
-    pq_calc: true
+    pq_calc: true,
+    // Spot the Agent Risk (/review-bottleneck) only: the challenge started
+    // (Start or Play again), a round ended (`result` caught or missed, and
+    // `round`), the results opened (`score`, 0 to 3) and a results action was
+    // clicked (`cta`). Never which lines were picked, nothing from the diffs.
+    review_challenge_start: true,
+    review_challenge_round_complete: true,
+    review_challenge_complete: true,
+    review_challenge_cta_click: true
   };
   // The only event parameters track() forwards, besides `campaign`. Each is
   // a label the page chose (which button, plan, video, demo, quiz or form) or a
@@ -117,11 +126,15 @@
   // exposed-1-5, exposed-6-10 or exposed-11-plus) and `preset` (chat, code,
   // customer, health or custom). The page computes each; none is a number
   // the visitor set.
+  //
+  // Spot the Agent Risk adds `round` (1, 2 or 3) and reuses `result` (caught
+  // or missed), `score` and `cta`.
   var PARAMS = {
     cta: true, plan: true, video: true, sim: true, quiz: true, score: true, tier: true, form: true,
     patch: true, sample: true,
     source: true, turn: true,
     mode: true, result: true, preset: true,
+    round: true,
     leak_email: true, leak_phone: true, leak_card: true, leak_ssn: true, leak_bank: true, leak_api_key: true,
     leak_password: true, leak_db_url: true, leak_token: true, leak_person: true
   };
