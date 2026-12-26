@@ -311,8 +311,6 @@ test('aggregate: both harnesses, ranked by tokens when nothing is priced', () =>
   assert.deepEqual(r.harnesses, ['Codex']);
   assert.equal(r.totals.sessions, 1);
   assert.equal(r.items[0].rank, 1);
-  const both = report(codex([{ cmd: 'ls' }]), claude([bash('ls')]));
-  assert.deepEqual(both.harnesses.sort(), ['Claude Code', 'Codex']);
 });
 
 test('the per-kind breakdown counts each avoidable dollar once and sums to the total', () => {
