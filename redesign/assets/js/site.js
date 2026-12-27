@@ -134,31 +134,26 @@
   }
 
   /* ------------------------------------------------------ scroll reveal */
-  var revealables = document.querySelectorAll("[data-reveal]");
-  if ("IntersectionObserver" in window && revealables.length) {
+  // Blocks below the screen wait, hidden, and fade in when scrolled to. What the
+  // visitor can already see is never hidden (see "Scroll reveal" in styles.css).
+  var revealables = Array.prototype.slice.call(document.querySelectorAll("[data-reveal]"));
+  var waiting = "IntersectionObserver" in window ? revealables.filter(function (el) {
+    return el.getBoundingClientRect().top >= window.innerHeight;
+  }) : [];
+  revealables.forEach(function (el) {
+    el.classList.add(waiting.indexOf(el) === -1 ? "is-visible" : "is-waiting");
+  });
+  if (waiting.length) {
     var io = new IntersectionObserver(function (entries) {
       entries.forEach(function (entry) {
         if (entry.isIntersecting) {
+          entry.target.classList.remove("is-waiting");
           entry.target.classList.add("is-visible");
           io.unobserve(entry.target);
         }
       });
     }, { rootMargin: "0px", threshold: 0.04 });
-
-    Array.prototype.forEach.call(revealables, function (el) { io.observe(el); });
-    requestAnimationFrame(function () {
-      Array.prototype.forEach.call(revealables, function (el) {
-        var rect = el.getBoundingClientRect();
-        if (rect.top < window.innerHeight && rect.bottom > 0) {
-          el.classList.add("is-visible");
-          io.unobserve(el);
-        }
-      });
-    });
-  } else {
-    Array.prototype.forEach.call(revealables, function (el) {
-      el.classList.add("is-visible");
-    });
+    waiting.forEach(function (el) { io.observe(el); });
   }
 
   /* --------------------------------------- sub-nav active section state */
